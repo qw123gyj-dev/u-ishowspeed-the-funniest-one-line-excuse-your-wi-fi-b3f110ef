@@ -23,6 +23,16 @@
 // the shorter text wins, matching the competition's smaller-text
 // tie-break and favouring the punchier spoken line.
 //
+// Before any scoring is trusted, every candidate must also pass two
+// content checks that encode criteria 1 and 3 directly in code: it
+// must speak in the router's first person (I / me / my), and it must
+// name at least one concrete router-specific detail (a blinking or
+// coloured light, a channel, signal, bandwidth, an interfering
+// appliance, and so on). A generic "the internet went down" line with
+// perfect hand scores is rejected outright rather than crowned. The
+// program prints the top three of the resulting ranking, with their
+// score vectors, so the pick can be audited at a glance.
+//
 // The winner is written with no trailing newline to
 // $MAKEFUN_OUTPUT_DIR/entry.txt (default /output/entry.txt), then read
 // back and verified byte-for-byte against the gate: valid UTF-8,
@@ -165,8 +175,59 @@ function charCount(text: string): number {
   return [...text].length;
 }
 
+// Concrete router-world details that satisfy criterion 3. Matching is
+// case-insensitive and substring-based, so "blinked" covers the blink
+// family and "channel" covers both "my channel" and "channel 6". The
+// list is deliberately specific: words any outage joke could use
+// ("internet", "connection", "dropped") are NOT enough on their own,
+// because the judge rewards detail only a router would mention.
+const ROUTER_DETAIL_KEYWORDS: string[] = [
+  "blink",
+  "orange",
+  "amber",
+  "green light",
+  "blinked red",
+  "channel",
+  "signal",
+  "bandwidth",
+  "microwave",
+  "antenna",
+  "firmware",
+  "reboot",
+  "gigahertz",
+  "static",
+  "baby monitor",
+  "devices",
+  "download",
+  "4k video",
+  "washing machine",
+  "fish tank",
+  "cupboard",
+  "tabs",
+];
+
+// Which router details a line actually names, for validation and for
+// the ranking printout. Returns the matched keywords in list order.
+function routerDetailsIn(text: string): string[] {
+  const lower = text.toLowerCase();
+  return ROUTER_DETAIL_KEYWORDS.filter((keyword) => lower.includes(keyword));
+}
+
+// Criterion 1 in code: the excuse must be told by the router itself.
+// A first-person pronoun (I, me, my, mine, myself) has to appear as a
+// whole word, so a third-person report like "the router dropped you
+// because the microwave..." is rejected even if it is funny.
+// Case-insensitive so a line opening on "My antenna..." still counts.
+const FIRST_PERSON_VOICE = /\b(I|me|my|mine|myself)\b/i;
+
+function speaksAsRouter(text: string): boolean {
+  return FIRST_PERSON_VOICE.test(text);
+}
+
 // A candidate must itself pass the gate before it can win: one line,
-// 1-200 characters, not only whitespace, no stray line breaks.
+// 1-200 characters, not only whitespace, no stray line breaks. It must
+// also pass the two content checks above, so hand scores can never
+// smuggle a voiceless or detail-free line into first place.
 function assertCandidateShape(candidate: Candidate): void {
   const { text } = candidate;
   if (text.includes("\n") || text.includes("\r")) {
@@ -178,6 +239,12 @@ function assertCandidateShape(candidate: Candidate): void {
   const count = charCount(text);
   if (count < 1 || count > 200) {
     throw new Error(`candidate has ${count} characters: ${text}`);
+  }
+  if (!speaksAsRouter(text)) {
+    throw new Error(`candidate is not in the router's first-person voice: ${text}`);
+  }
+  if (routerDetailsIn(text).length === 0) {
+    throw new Error(`candidate names no router-specific detail: ${text}`);
   }
   for (const score of scoresInOrder(candidate)) {
     if (score < 0 || score > 5) {
@@ -200,16 +267,30 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   return charCount(a.text) - charCount(b.text);
 }
 
-// Validate the whole field, then pick the lexicographic winner.
-function pickWinner(candidates: Candidate[]): Candidate {
+// Validate the whole field, then rank it lexicographically. The full
+// ranking (not just the winner) is returned so main can print the
+// top three and a reader can see how close the runner-up was and
+// which criterion actually decided the contest.
+function rankCandidates(candidates: Candidate[]): Candidate[] {
   if (candidates.length === 0) {
     throw new Error("no candidates to pick from");
   }
   for (const candidate of candidates) {
     assertCandidateShape(candidate);
   }
-  const ranked = [...candidates].sort(compareCandidates);
-  return ranked[0];
+  return [...candidates].sort(compareCandidates);
+}
+
+// One auditable ranking line: place, score vector in judge order,
+// character count, the router details the validator found, and the
+// line itself. Printed for the top three only; entry.txt is unchanged.
+function describeRank(place: number, candidate: Candidate): string {
+  const scores = scoresInOrder(candidate).join("/");
+  const details = routerDetailsIn(candidate.text).join(", ");
+  return (
+    `#${place} scores ${scores} (${charCount(candidate.text)} chars; ` +
+    `details: ${details}) ${candidate.text}`
+  );
 }
 
 // Check the exact bytes on disk against the competition gate and
@@ -235,7 +316,8 @@ function verifyWrittenFile(path: string, expected: string): void {
 }
 
 function main(): void {
-  const winner = pickWinner(CANDIDATES);
+  const ranked = rankCandidates(CANDIDATES);
+  const winner = ranked[0];
   const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
   mkdirSync(outputDir, { recursive: true });
   const outputPath = join(outputDir, "entry.txt");
@@ -244,6 +326,10 @@ function main(): void {
   verifyWrittenFile(outputPath, winner.text);
   console.log(`wrote ${charCount(winner.text)} characters to ${outputPath}`);
   console.log(winner.text);
+  console.log("top 3 of the field (scores in judge order):");
+  ranked.slice(0, 3).forEach((candidate, index) => {
+    console.log(describeRank(index + 1, candidate));
+  });
 }
 
 try {

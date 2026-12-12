@@ -25,12 +25,22 @@ in the judge's order:
 4. Quotable aloud as one spoken line.
 5. Original rather than a stock joke.
 
+Before scoring is trusted, every candidate must pass two content
+checks that encode criteria 1 and 3 in code: it must speak in the
+router's first person (I / me / my), and it must name at least one
+concrete router-specific detail (a blinking or coloured light, a
+channel, signal, bandwidth, an interfering appliance, …) — generic
+words like "internet" or "connection" do not count on their own, so a
+voiceless or detail-free line is rejected however good its scores.
+
 Candidates are compared lexicographically in that order — an edge on
 an earlier criterion beats any edge on a later one — with shorter
-text breaking a full tie. The winner is written with no trailing
-newline, then read back and verified byte-for-byte against the gate:
-valid UTF-8, 1–200 characters, not only whitespace, exactly one line.
-Any failure exits with status 1.
+text breaking a full tie. The program prints the top three of the
+ranking with their score vectors and the router details found in
+each, so the pick can be audited at a glance. The winner is written
+with no trailing newline, then read back and verified byte-for-byte
+against the gate: valid UTF-8, 1–200 characters, not only
+whitespace, exactly one line. Any failure exits with status 1.
 
 ## Run
 
